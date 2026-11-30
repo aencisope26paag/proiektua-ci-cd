@@ -35,6 +35,49 @@ class Unsupported(Exception):
     pass
 
 
+# ---------------------------------------------------------------- nombres con hash
+def fnv1a(text):
+    """FNV-1a de 32 bits sobre el texto en minúsculas: así se calculan los nombres en los .bin del juego."""
+    h = 0x811c9dc5
+    for b in text.lower().encode('utf-8'):
+        h = ((h ^ b) * 0x01000193) & 0xffffffff
+    return h
+
+
+def hash_key(name):
+    return '{%08x}' % fnv1a(name)
+
+
+def find_key(d, name):
+    """Clave de `d` para `name`. En los campeones nuevos CommunityDragon aún no conoce muchos nombres y el
+    .bin.json trae '{7a7521c1}' en su lugar; las plantillas usan el nombre real, así que se busca por hash."""
+    n = name.lower()
+    if n in d:
+        return n
+    h = hash_key(n)
+    if h in d:
+        return h
+    if n.startswith('{'):                       # al revés: la referencia es un hash y el diccionario tiene el nombre
+        for k in d:
+            if not k.startswith('{') and hash_key(k) == n:
+                return k
+    return None
+
+
+def get_dv(ctx, name):
+    key = find_key(ctx['dv'], name)
+    if key is None:
+        raise KeyError(name)
+    return ctx['dv'][key]
+
+
+def get_calc(ctx, name):
+    key = find_key(ctx['calcs'], name)
+    if key is None:
+        raise KeyError(name)
+    return ctx['calcs'][key]
+
+
 # ---------------------------------------------------------------- números
 def num(x, decimals=None):
     x = round(float(x), 2 if decimals is None else decimals)
@@ -78,10 +121,9 @@ def eval_part(p, ctx):
     if t == 'NumberCalculationPart':
         return ('c', [p.get('mNumber', 0.0)])
     if t == 'NamedDataValueCalculationPart':
-        name = p['mDataValue'].lower()
-        if name in dv:
-            return ('r', ranks(dv[name], n))
-        base, _stats = eval_calc(ctx['calcs'][name], ctx)      # referencia a otro cálculo
+        if find_key(dv, p['mDataValue']) is not None:
+            return ('r', ranks(get_dv(ctx, p['mDataValue']), n))
+        base, _stats = eval_calc(get_calc(ctx, p['mDataValue']), ctx)      # referencia a otro cálculo
         if base is None:
             raise Unsupported('cálculo sin parte numérica')
         return base
@@ -105,15 +147,15 @@ def eval_part(p, ctx):
 
 def eval_calc(calc, ctx):
     if calc.get('__type') == 'GameCalculationModified':
-        base, stats = eval_calc(ctx['calcs'][calc['mModifiedGameCalculation'].lower()], ctx)
+        base, stats = eval_calc(get_calc(ctx, calc['mModifiedGameCalculation']), ctx)
         mult = eval_part(calc['mMultiplier'], ctx)
         mul = lambda x, y: x * y
         return (_bin(base, mult, mul) if base else None,
                 [dict(s, val=_bin(s['val'], mult, mul)) for s in stats])
     if calc.get('__type') == 'GameCalculationConditional':
         default = calc.get('mDefaultGameCalculation')
-        if isinstance(default, str) and default.lower() in ctx['calcs']:
-            return eval_calc(ctx['calcs'][default.lower()], ctx)
+        if isinstance(default, str) and find_key(ctx['calcs'], default) is not None:
+            return eval_calc(get_calc(ctx, default), ctx)
         raise Unsupported('GameCalculationConditional sin cálculo por defecto')
     if calc.get('__type') != 'GameCalculation':
         raise Unsupported(calc.get('__type'))
@@ -123,7 +165,7 @@ def eval_calc(calc, ctx):
         if t in ('StatByNamedDataValueCalculationPart', 'StatByCoefficientCalculationPart',
                  'StatBySubPartCalculationPart'):
             if t == 'StatByNamedDataValueCalculationPart':
-                val = ('r', ranks(ctx['dv'][p['mDataValue'].lower()], ctx['n']))
+                val = ('r', ranks(get_dv(ctx, p['mDataValue']), ctx['n']))
             elif t == 'StatByCoefficientCalculationPart':
                 val = ('c', [p.get('mCoefficient', 0.0)])
             else:
@@ -166,20 +208,23 @@ def render_var(expr, ctx):
     m = re.match(r'^(.*)\.(\d)$', expr)
     if m:
         expr, decimals = m.group(1), int(m.group(2))
-    name = expr.split(':')[-1].strip().lower()
+    name = expr.split(':')[-1].strip()
     reason = 'no existe en el .bin'
     try:
-        me = re.match(r'^effect(\d+)amount$', name)
-        if name not in ctx['dv'] and name not in ctx['calcs']:
+        me = re.match(r'^effect(\d+)amount$', name.lower())
+        dv_key, calc_key = find_key(ctx['dv'], name), find_key(ctx['calcs'], name)
+        if dv_key is None and calc_key is None:
             builtin = (ctx['effects'][int(me.group(1)) - 1] if me else
-                       ctx['cooldown'] if name == 'cooldown' else
-                       ctx['mana'] if name in ('cost', 'abilityresourcecost') else None)
+                       ctx['cooldown'] if name.lower() == 'cooldown' else
+                       ctx['mana'] if name.lower() in ('cost', 'abilityresourcecost') else None)
             if builtin:
                 return num_list([v * mult for v in ranks(builtin, ctx['n'])], decimals)
-        if name in ctx['dv']:
-            return num_list([v * mult for v in ranks(ctx['dv'][name], ctx['n'])], decimals)
-        if name in ctx['calcs']:
-            base, stats = eval_calc(ctx['calcs'][name], ctx)
+        if dv_key is not None:
+            return num_list([v * mult for v in ranks(ctx['dv'][dv_key], ctx['n'])], decimals)
+        if calc_key is not None:
+            if calc_key.startswith('{'):            # nombre real conocido por la plantilla: sirve para etiquetar su línea
+                ctx.setdefault('real_names', {})[calc_key] = name
+            base, stats = eval_calc(ctx['calcs'][calc_key], ctx)
             out = []
             if base:
                 kind, vals = base
@@ -335,10 +380,10 @@ def used_names(calc, ctx, seen=None):
     def walk(o):
         if isinstance(o, dict):
             if isinstance(o.get('mDataValue'), str):
-                seen.add(o['mDataValue'].lower())
+                seen.add(find_key(ctx['dv'], o['mDataValue']) or o['mDataValue'].lower())
             ref = o.get('mModifiedGameCalculation')
-            if isinstance(ref, str) and ref.lower() in ctx['calcs']:
-                walk(ctx['calcs'][ref.lower()])
+            if isinstance(ref, str) and find_key(ctx['calcs'], ref) is not None:
+                walk(get_calc(ctx, ref))
             for v in o.values():
                 walk(v)
         elif isinstance(o, list):
@@ -352,16 +397,17 @@ def calc_rows(ctx, dmg):
     """Una línea por cada cálculo de la habilidad: 'Edge Physical Damage: 17.5 / 43.75 (+ 105% AD)'."""
     rows, covered = [], set()
     for cname, calc in ctx['own_calcs'].items():
-        if cname.endswith('cooldown') or 'cost' in cname or cname.startswith('{'):
-            continue   # los nombres entre llaves son hashes sin nombre conocido (duplican otras líneas)
+        real = ctx.get('real_names', {}).get(cname)
+        if cname.endswith('cooldown') or 'cost' in cname or (cname.startswith('{') and not real):
+            continue   # hash sin nombre conocido (ninguna plantilla lo usa): duplica otras líneas
         try:
             base, stats = eval_calc(calc, ctx)
         except (Unsupported, KeyError, IndexError, TypeError):
             continue
         if base is None and not stats:
             continue
-        label = calc_label(ctx['calc_names'][cname], dmg)
-        pct = bool(calc.get('mDisplayAsPercent')) or cname in ctx.get('pct_used', ())
+        label = calc_label(real or ctx['calc_names'][cname], dmg)
+        pct = bool(calc.get('mDisplayAsPercent')) or (real or cname).lower() in ctx.get('pct_used', ())
         if not pct and base and base[0] != 'c' and all(0 < abs(v) <= 1.0 for v in base[1]) and PERCENT_WORDS.search(label):
             pct = True      # fracciones con nombre de porcentaje (p. ej. 'Physical Damage Reduction': 0.125)
         mods = []
@@ -387,7 +433,7 @@ def table_rows(ctx, covered):
     out, last_base = [], None
     for e in ctx['rows']:
         t = (e.get('type') or '')
-        tl = t.lower()
+        tl = find_key(ctx['dv'], t) or find_key(ctx['calcs'], t) or t.lower()
         if tl in covered:
             continue
         if tl == 'cooldown' or tl.startswith('cost') or tl.startswith('mana'):

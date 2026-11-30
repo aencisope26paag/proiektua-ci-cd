@@ -196,3 +196,29 @@ def test_campeon_sin_habilidades_lanza_error(mini_cd):
     doc = {'Characters/X/CharacterRecords/Root': {'spellNames': []}}
     with pytest.raises(g.Unsupported):
         g.build_champion(doc, mini_cd, lambda p: p)
+
+
+# ------------------------------------------------------------ nombres con hash (campeones nuevos)
+def test_fnv1a_valores_estandar():
+    assert g.fnv1a('') == 0x811c9dc5 and g.fnv1a('a') == 0xe40c292c
+    assert g.fnv1a('QDamage') == g.fnv1a('qdamage')           # se calcula sobre minúsculas
+
+
+def test_variable_con_nombre_hash_se_resuelve_y_etiqueta(mini_bin):
+    """CommunityDragon aún no conoce el nombre: el .bin trae '{hash}' y la plantilla el nombre real."""
+    spell = mini_bin['Characters/Mini/Spells/MiniQ']['mSpell']
+    spell['mSpellCalculations'][g.hash_key('QNuevoDanio')] = spell['mSpellCalculations'].pop('QDamage')
+    ctx = g.parse_bin(mini_bin)['Q']
+    assert g.render_var('QNuevoDanio', ctx).startswith('10 / 20 / 30 / 40 / 50 (+ {{S|ad|bonus|')
+    labels = [r['attribute'] for r in g.build_leveling(ctx, 'PHYSICAL_DAMAGE')]
+    assert 'Nuevo Physical Damage' in labels or 'Nuevo Danio' in labels   # etiqueta con el nombre real, no con el hash
+    assert not any(l.startswith('{') for l in labels)
+
+
+def test_datavalue_con_hash_tambien_se_encuentra(mini_bin):
+    spell = mini_bin['Characters/Mini/Spells/MiniQ']['mSpell']
+    for dvx in spell['DataValues']:
+        if dvx['name'] == 'QBaseDamage':
+            dvx['name'] = g.hash_key('QBaseDamage')
+    ctx = g.parse_bin(mini_bin)['Q']
+    assert g.render_var('QBaseDamage', ctx) == '10 / 20 / 30 / 40 / 50'
