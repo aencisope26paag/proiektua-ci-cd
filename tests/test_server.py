@@ -117,8 +117,18 @@ def test_lista_filtra_ids_que_no_son_campeones(api):
     assert status == 200 and list(data) == ['Mini'] and data['Mini']['numId'] == 1
 
 
-def test_version(api):
-    assert json.loads(api('/api/version')[1]) == {'patch': '26.22', 'full': '16.22.1.1'}
+def test_version_sin_parche_en_vivo(api):
+    info = json.loads(api('/api/version')[1])
+    assert info == {'patch': '26.22', 'full': '16.22.1.1', 'live': None, 'behind': False}
+
+
+@pytest.mark.parametrize('live, behind', [('16.23.1', True), ('16.22.4', False)])
+def test_version_avisa_si_communitydragon_va_por_detras(monkeypatch, api, live, behind):
+    original = server.fetch_json
+    monkeypatch.setattr(server, 'fetch_json',
+                        lambda url, *a, **k: [live, '16.21.1'] if 'versions.json' in url else original(url, *a, **k))
+    info = json.loads(api('/api/version')[1])
+    assert info['behind'] is behind and info['live'] == server.public_patch(live)
 
 
 def test_iconos_lista_los_png_del_proyecto(api):
