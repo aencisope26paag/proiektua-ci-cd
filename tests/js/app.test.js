@@ -80,3 +80,25 @@ test('highlightDescription: tipo de daño, control de masas y vida del objetivo'
 test('publicPatch solo quita la V', () => {
   assert.strictEqual(app.publicPatch('V25.05'), '25.05');
 });
+
+test('la leyenda del menú tiene etiqueta para todos sus tipos en todos los idiomas', () => {
+  for (const [code, T] of Object.entries(app.LANGS)) {
+    for (const [, types] of app.LEGEND_GROUPS) {
+      for (const type of types) {
+        assert.ok(T.stat[type] || T.menu.effects[type], `${code}: falta etiqueta para ${type}`);
+      }
+    }
+    for (const k of ['base', 'bonus', 'total', 'max', 'missing', 'current']) assert.ok(T.menu.scopes[k], `${code}: scope ${k}`);
+    assert.ok(T.madeBy && T.menu.title && T.menu.aboutText);
+  }
+});
+
+test('menuHtml incluye leyenda, explicación de modificadores y Acerca de', () => {
+  const html = app.menuHtml();
+  assert.match(html, /legend-chip ad/);
+  assert.match(html, /<img src="\/icons\/ad\.png"/);
+  assert.match(html, /What each modifier means/);
+  assert.match(html, /Unofficial project/);
+  app.setLang('es');
+  assert.match(app.menuHtml(), /Leyenda de colores/);
+});

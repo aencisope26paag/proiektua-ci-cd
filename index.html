@@ -7,21 +7,29 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <button id="menuBtn" class="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menuPanel">
+    <span></span><span></span><span></span>
+  </button>
+  <select id="langSelect" class="lang-select" aria-label="Language / Idioma">
+    <option value="en">English</option>
+    <option value="es">Español</option>
+  </select>
+
+  <div id="menuOverlay" class="menu-overlay"></div>
+  <nav id="menuPanel" class="menu-panel" aria-label="Menu" aria-hidden="true"></nav>
+
   <div class="search-box">
-    <div class="search-row">
-      <input type="text" id="searchInput" placeholder="Loading champion list..."
-             disabled autocomplete="off" spellcheck="false" aria-label="Search champion">
-      <select id="langSelect" aria-label="Language / Idioma">
-        <option value="en">English</option>
-        <option value="es">Español</option>
-      </select>
-    </div>
+    <input type="text" id="searchInput" placeholder="Loading champion list..."
+           disabled autocomplete="off" spellcheck="false" aria-label="Search champion">
     <div id="suggestions" class="suggestions" role="listbox"></div>
   </div>
 
   <main id="content" aria-live="polite"></main>
 
-  <footer id="patchFooter" class="patch-footer">Loading patch version...</footer>
+  <footer class="patch-footer">
+    <div id="patchFooter">Loading patch version...</div>
+    <div id="credit" class="credit">Made by <strong>Hechisu</strong></div>
+  </footer>
 
   <noscript>This app requires JavaScript.</noscript>
   <script src="app.js" defer></script>

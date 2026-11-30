@@ -7,8 +7,44 @@
 body {
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   background: var(--bg); color: var(--text);
-  max-width: 1040px; margin: 24px auto; padding: 0 16px;
+  max-width: 1040px; margin: 24px auto; padding: 56px 16px 0;   /* hueco superior para los botones fijos */
 }
+
+/* Botón de menú (arriba a la izquierda) e idioma (arriba a la derecha) */
+.menu-btn {
+  position: fixed; top: 12px; left: 12px; z-index: 30; width: 42px; height: 42px; padding: 0;
+  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5px;
+  background: var(--panel); border: 1px solid var(--gold-dark); cursor: pointer;
+}
+.menu-btn span { display: block; width: 20px; height: 2px; background: var(--gold); }
+.menu-btn:hover, .menu-btn:focus-visible { border-color: var(--gold); outline: none; box-shadow: 0 0 8px rgba(200, 170, 110, .35); }
+.lang-select { position: fixed; top: 12px; right: 12px; z-index: 30; height: 42px; padding: 0 10px; font-size: 14px; }
+
+/* Panel del menú */
+.menu-overlay { position: fixed; inset: 0; z-index: 40; background: rgba(1, 10, 19, .72); opacity: 0; pointer-events: none; transition: opacity .2s; }
+.menu-overlay.open { opacity: 1; pointer-events: auto; }
+.menu-panel {
+  position: fixed; top: 0; bottom: 0; left: 0; z-index: 50; width: min(360px, 90vw); overflow-y: auto; padding: 16px 18px 24px;
+  background: linear-gradient(180deg, #091428 0%, #0a1428 100%); border-right: 1px solid var(--gold-dark);
+  box-shadow: 4px 0 24px rgba(0, 0, 0, .85); transform: translateX(-102%); visibility: hidden;
+  transition: transform .22s ease, visibility 0s linear .22s;
+}
+.menu-panel.open { transform: none; visibility: visible; transition: transform .22s ease, visibility 0s; }
+.menu-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.menu-head h3 { margin: 0; color: var(--text-bright); font-size: 1.2rem; letter-spacing: .5px; }
+.menu-close { background: none; border: 1px solid var(--gold-dark); color: var(--gold); width: 32px; height: 32px; font-size: 20px; line-height: 1; cursor: pointer; }
+.menu-close:hover, .menu-close:focus-visible { border-color: var(--gold); outline: none; }
+.menu-panel details { border-top: 1px solid var(--line); padding: 10px 0; }
+.menu-panel summary { cursor: pointer; color: var(--gold); font-weight: 700; padding: 4px 0; }
+.menu-panel h4 { margin: 14px 0 6px; color: var(--muted); font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.menu-panel p { font-size: .88rem; line-height: 1.5; color: var(--text); margin: 8px 0; }
+.menu-panel p.muted { color: var(--muted); font-size: .8rem; }
+.menu-panel a { color: var(--gold); }
+.legend-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.legend-chip { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: .88rem; }
+.legend-defs { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: .84rem; }
+.legend-defs dt { color: var(--text-bright); font-weight: 700; }
+.legend-defs dd { margin: 0; color: var(--text); }
 
 /* Buscador */
 .search-box { position: relative; margin-bottom: 22px; }
@@ -121,3 +157,6 @@ input:disabled { opacity: .6; }
 .base { color: var(--text-bright); }
 
 .patch-footer { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--line); text-align: center; font-size: .8rem; color: #5b5a56; }
+
+.credit { margin-top: 6px; color: #7d7a72; }
+.credit strong { color: var(--gold); font-weight: 700; letter-spacing: .5px; }
