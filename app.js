@@ -13,6 +13,26 @@ const LANGS = {
     footer: 'Datos del cliente: Parche', fallbackNote: 'Datos de respaldo (CommunityDragon): sin desglose de escalados.',
     per: 'por cada', note: 'Nota',
     merakiSpell: 'Descripción de respaldo (Meraki, en inglés): puede estar desfasada. Las líneas de fórmulas son del juego.',
+    madeBy: 'Hecho por',
+    menu: {
+      title: 'Menú', close: 'Cerrar', legend: 'Leyenda de colores', about: 'Acerca de',
+      groups: { offense: 'Ofensivas', defense: 'Defensivas', utility: 'Utilidad y recursos', effects: 'Daño y efectos' },
+      effects: { phys: 'daño físico', magic: 'daño mágico', true: 'daño verdadero', cc: 'control de masas' },
+      scopesTitle: 'Qué significa cada modificador',
+      scopes: {
+        base: 'valor base del campeón, sin objetos ni bonus',
+        bonus: 'solo lo que añaden objetos, runas y mejoras',
+        total: 'base + adicional (sin etiqueta)',
+        max: 'valor máximo (p. ej. vida máxima)',
+        missing: 'lo que falta hasta el máximo',
+        current: 'valor en este momento',
+      },
+      ownersTitle: 'De quién es la estadística',
+      owners: { self: 'del propio campeón que lanza la habilidad', target: 'del objetivo que recibe el efecto' },
+      aboutText: 'Consulta rápida de las habilidades de League of Legends, inspirada en los tooltips ampliados del juego (tecla Shift). Las cifras y fórmulas se leen de los ficheros del juego (CommunityDragon); Meraki Analytics solo se usa como respaldo.',
+      disclaimer: 'Proyecto no oficial: no está afiliado ni respaldado por Riot Games.',
+      source: 'Código fuente',
+    },
     merakiChamp: 'Datos de respaldo (Meraki): pueden estar desfasados varios meses. No se pudieron leer los datos del juego.',
     behind: live => `el parche en vivo es el ${live}; los datos del juego pueden ir un parche por detrás`,
     units: { second: 's', seconds: 's', units: 'uds.' },
@@ -59,6 +79,26 @@ const LANGS = {
     errList: 'Error loading champion list', errChamp: 'Could not load',
     footer: 'Client data: Patch', fallbackNote: 'Fallback data (CommunityDragon): no scaling breakdown.',
     per: 'per', note: 'Note',
+    madeBy: 'Made by',
+    menu: {
+      title: 'Menu', close: 'Close', legend: 'Color legend', about: 'About',
+      groups: { offense: 'Offensive', defense: 'Defensive', utility: 'Utility & resources', effects: 'Damage & effects' },
+      effects: { phys: 'physical damage', magic: 'magic damage', true: 'true damage', cc: 'crowd control' },
+      scopesTitle: 'What each modifier means',
+      scopes: {
+        base: "the champion's own value, without items or bonuses",
+        bonus: 'only what items, runes and upgrades add',
+        total: 'base + bonus (shown without a label)',
+        max: 'the maximum value (e.g. maximum health)',
+        missing: 'what is missing up to the maximum',
+        current: 'the value right now',
+      },
+      ownersTitle: 'Whose stat it is',
+      owners: { self: 'the champion casting the ability', target: 'the target receiving the effect' },
+      aboutText: 'Quick reference for League of Legends abilities, inspired by the in-game extended (Shift) tooltips. Numbers and formulas are read from the game files (CommunityDragon); Meraki Analytics is only used as a fallback.',
+      disclaimer: 'Unofficial project: not affiliated with or endorsed by Riot Games.',
+      source: 'Source code',
+    },
     merakiChamp: 'Fallback data (Meraki): may be several months out of date. The game data could not be read.',
     behind: live => `live patch is ${live}; the game data may be one patch behind`,
     merakiSpell: 'Fallback description (Meraki): may be outdated. Formula lines come from the game data.', units: {}, attrs: {},
@@ -79,6 +119,15 @@ function setLang(code) {
   currentLang = LANGS[code] ? code : DEFAULT_LANG;
   T = LANGS[currentLang];
 }
+
+/** Orden de la leyenda de colores del menú. */
+const LEGEND_GROUPS = [
+  ['offense', ['ad', 'ap', 'as', 'crit', 'lethality', 'magicpen']],
+  ['defense', ['hp', 'hpregen', 'armor', 'mr', 'tenacity']],
+  ['utility', ['mana', 'energy', 'haste', 'ms', 'range', 'vamp', 'heal', 'shield', 'onhit']],
+  ['effects', ['phys', 'magic', 'true', 'cc']],
+];
+const SCOPE_ORDER = ['base', 'bonus', 'total', 'max', 'missing', 'current'];
 
 /** Nombre de atributo de Meraki en el idioma activo (si no hay traducción, se deja tal cual). */
 function attrLabel(attr) {
@@ -455,6 +504,38 @@ function renderChampion(champ, icon) {
   return html;
 }
 
+/** Contenido del panel del menú: leyenda de colores y "Acerca de". */
+function menuHtml() {
+  const M = T.menu;
+  const cap = str => str.charAt(0).toUpperCase() + str.slice(1);
+  const legend = LEGEND_GROUPS.map(([group, types]) => `
+    <h4>${esc(M.groups[group])}</h4>
+    <ul class="legend-grid">${types.map(t => `
+      <li><span class="legend-chip ${t}">${iconHtml(t)}${esc(cap(T.stat[t] ?? M.effects[t]))}</span></li>`).join('')}
+    </ul>`).join('');
+  const scopes = SCOPE_ORDER.map(k =>
+    `<dt><span class="scope-tag">${esc(T.scope[k])}</span></dt><dd>${esc(M.scopes[k])}</dd>`).join('');
+  const owners = Object.keys(M.owners).map(k =>
+    `<dt><span class="scope-tag">${esc(T.owner[k])}</span></dt><dd>${esc(M.owners[k])}</dd>`).join('');
+  return `
+    <div class="menu-head">
+      <h3>${esc(M.title)}</h3>
+      <button type="button" class="menu-close" aria-label="${esc(M.close)}">×</button>
+    </div>
+    <details open>
+      <summary>${esc(M.legend)}</summary>
+      ${legend}
+      <h4>${esc(M.scopesTitle)}</h4><dl class="legend-defs">${scopes}</dl>
+      <h4>${esc(M.ownersTitle)}</h4><dl class="legend-defs">${owners}</dl>
+    </details>
+    <details>
+      <summary>${esc(M.about)}</summary>
+      <p>${esc(M.aboutText)}</p>
+      <p class="muted">${esc(M.disclaimer)}</p>
+      <p><a href="https://github.com/aencisope26paag/proiektua-ci-cd" target="_blank" rel="noopener">${esc(M.source)}</a></p>
+    </details>`;
+}
+
 /* ======================================================================
  *  UI (solo en navegador)
  * ==================================================================== */
@@ -469,6 +550,10 @@ if (typeof document !== 'undefined') {
   let currentChamp = null;
   const langSelect = document.getElementById('langSelect');
   const footer = document.getElementById('patchFooter');
+  const credit = document.getElementById('credit');
+  const menuBtn = document.getElementById('menuBtn');
+  const menuPanel = document.getElementById('menuPanel');
+  const menuOverlay = document.getElementById('menuOverlay');
   let versionInfo = null;
 
   const normalizeText = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['.\-\s]/g, '');
@@ -548,8 +633,26 @@ if (typeof document !== 'undefined') {
 
   document.addEventListener('click', e => { if (!e.target.closest('.search-box')) closeSuggestions(); });
 
+  function renderMenu() { menuPanel.innerHTML = menuHtml(); }
+
+  function setMenu(open) {
+    menuPanel.classList.toggle('open', open);
+    menuOverlay.classList.toggle('open', open);
+    menuPanel.setAttribute('aria-hidden', String(!open));
+    menuBtn.setAttribute('aria-expanded', String(open));
+    if (open) menuPanel.querySelector('.menu-close').focus(); else menuBtn.focus();
+  }
+
+  menuBtn.addEventListener('click', () => setMenu(!menuPanel.classList.contains('open')));
+  menuOverlay.addEventListener('click', () => setMenu(false));
+  menuPanel.addEventListener('click', e => { if (e.target.closest('.menu-close')) setMenu(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && menuPanel.classList.contains('open')) setMenu(false); });
+
   function applyLangUi() {
     document.documentElement.lang = currentLang;
+    credit.innerHTML = `${esc(T.madeBy)} <strong>Hechisu</strong>`;
+    menuBtn.setAttribute('aria-label', T.menu.title);
+    renderMenu();
     langSelect.value = currentLang;
     if (!searchInput.disabled) searchInput.placeholder = T.searchPlaceholder;
     if (versionInfo && versionInfo.patch) {
@@ -584,7 +687,7 @@ if (typeof document !== 'undefined') {
     getJson('/api/version')
       .then(v => { versionInfo = v; applyLangUi(); })
       .catch(() => {});
-    getJson('/api/icons').then(list => { availableIcons = new Set(list); }).catch(() => {});
+    getJson('/api/icons').then(list => { availableIcons = new Set(list); renderMenu(); }).catch(() => {});
 
     try {
       await loadList();
@@ -599,5 +702,5 @@ if (typeof document !== 'undefined') {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { renderRich, attrLabel, publicPatch, setLang, parseInner, parseUnit, descChip, highlightDescription, formulaChip, classifyStat, classifyAttribute, formatValues, parseUnit, setIcons: s => { availableIcons = s; } };
+  module.exports = { LANGS, LEGEND_GROUPS, menuHtml, renderRich, attrLabel, publicPatch, setLang, parseInner, parseUnit, descChip, highlightDescription, formulaChip, classifyStat, classifyAttribute, formatValues, parseUnit, setIcons: s => { availableIcons = s; } };
 }
