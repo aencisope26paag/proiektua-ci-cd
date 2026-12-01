@@ -141,7 +141,8 @@ input:disabled { opacity: .6; }
 
 /* Paleta de estadísticas */
 .ad { color: #ff8c34; }  .ap { color: #786cff; }  .as { color: #f4d03f; }
-.crit { color: #e67e22; } .lethality { color: #e74c3c; } .magicpen { color: #8e7cff; }
+.crit { color: #e67e22; } .critdmg { color: #e67e22; } .lethality { color: #e74c3c; } .armorpen { color: #e74c3c; }
+.magicpen { color: #8e7cff; }
 .hp { color: #2ecc71; }  .hpregen { color: #58d68d; } .armor { color: #d4a338; }
 .mr { color: #38bdf8; }  .tenacity { color: #5dade2; }
 .mana { color: #3498db; } .energy { color: #f1c40f; } .haste { color: #48c9b0; }

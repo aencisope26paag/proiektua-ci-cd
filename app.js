@@ -65,7 +65,8 @@ const LANGS = {
     owner: { self: 'propia', target: 'del objetivo' },
     scope: { base: 'base', bonus: 'adicional', total: 'total', max: 'máx.', missing: 'faltante', current: 'actual' },
     stat: {
-      ad: 'AD', ap: 'AP', as: 'vel. de ataque', crit: 'crítico', lethality: 'letalidad', magicpen: 'pen. mágica',
+      ad: 'AD', ap: 'AP', as: 'vel. de ataque', crit: 'prob. crítico', critdmg: 'daño crítico', lethality: 'letalidad',
+      armorpen: 'pen. de armadura', magicpen: 'pen. mágica',
       hp: 'vida', hpregen: 'reg. de vida', armor: 'armadura', mr: 'RM', tenacity: 'tenacidad', mana: 'maná',
       energy: 'energía', haste: 'celeridad', ms: 'vel. de mov.', range: 'alcance', vamp: 'robo de vida',
       heal: 'curación', shield: 'escudo', onhit: 'on-hit',
@@ -105,7 +106,8 @@ const LANGS = {
     owner: { self: 'own', target: "target's" },
     scope: { base: 'base', bonus: 'bonus', total: 'total', max: 'max', missing: 'missing', current: 'current' },
     stat: {
-      ad: 'AD', ap: 'AP', as: 'attack speed', crit: 'crit', lethality: 'lethality', magicpen: 'magic pen',
+      ad: 'AD', ap: 'AP', as: 'attack speed', crit: 'crit chance', critdmg: 'crit damage', lethality: 'lethality',
+      armorpen: 'armor pen', magicpen: 'magic pen',
       hp: 'health', hpregen: 'health regen', armor: 'armor', mr: 'MR', tenacity: 'tenacity', mana: 'mana',
       energy: 'energy', haste: 'haste', ms: 'move speed', range: 'range', vamp: 'vamp', heal: 'heal',
       shield: 'shield', onhit: 'on-hit',
@@ -122,7 +124,7 @@ function setLang(code) {
 
 /** Orden de la leyenda de colores del menú. */
 const LEGEND_GROUPS = [
-  ['offense', ['ad', 'ap', 'as', 'crit', 'lethality', 'magicpen']],
+  ['offense', ['ad', 'ap', 'as', 'crit', 'critdmg', 'lethality', 'armorpen', 'magicpen']],
   ['defense', ['hp', 'hpregen', 'armor', 'mr', 'tenacity']],
   ['utility', ['mana', 'energy', 'haste', 'ms', 'range', 'vamp', 'heal', 'shield', 'onhit']],
   ['effects', ['phys', 'magic', 'true', 'cc']],
@@ -142,10 +144,12 @@ function attrLabel(attr) {
  * ==================================================================== */
 const STAT_RULES = [
   ['magicpen', String.raw`magic\s+pen(?:etration)?`],
-  ['lethality', String.raw`armou?r\s+pen(?:etration)?|lethality`],
+  ['armorpen', String.raw`armou?r\s+pen(?:etration)?`],   // penetración de armadura (%)
+  ['lethality', 'lethality'],                                // letalidad (plana)
   ['hpregen', String.raw`health\s+regen(?:eration)?`],
   ['mana', String.raw`mana\s+regen(?:eration)?`],
-  ['crit', String.raw`crit(?:ical)?(?:\s+strike)?(?:\s+(?:chance|damage))?`],
+  ['critdmg', String.raw`crit(?:ical)?(?:\s+strike)?\s+damage`],
+  ['crit', String.raw`crit(?:ical)?(?:\s+strike)?(?:\s+chance)?`],
   ['as', String.raw`attack\s+speed`],
   ['ap', String.raw`ability\s+power|AP`],
   ['ad', String.raw`attack\s+damage|AD`],
@@ -285,8 +289,12 @@ function parseUnit(unit, isDamage = false) {
  * ==================================================================== */
 let availableIcons = new Set();
 
+// Tipos que comparten icono con otro (penetración de armadura = letalidad; daño crítico = crítico)
+const ICON_ALIAS = { armorpen: 'lethality', critdmg: 'crit' };
+
 function iconHtml(type) {
-  return availableIcons.has(type) ? `<img src="/icons/${type}.png" class="stat-icon" alt="">` : '';
+  const file = ICON_ALIAS[type] || type;
+  return availableIcons.has(file) ? `<img src="/icons/${file}.png" class="stat-icon" alt="">` : '';
 }
 
 /** icon: false | true (icono del propio tipo) | 'tipo' (icono de otro tipo) */
@@ -399,7 +407,8 @@ function highlightDescription(text) {
  *  a partir de las plantillas de Riot. No depende del idioma del texto.
  * ==================================================================== */
 // Etiquetas de Riot que en el juego llevan icono delante (estadísticas y on-hit)
-const ICON_TAGS = new Set(['ad', 'ap', 'armor', 'mr', 'hp', 'mana', 'as', 'vamp', 'onhit', 'ms']);
+const ICON_TAGS = new Set(['ad', 'ap', 'armor', 'mr', 'hp', 'mana', 'energy', 'as', 'vamp', 'onhit', 'ms', 'lethality',
+                           'armorpen', 'magicpen', 'crit', 'critdmg', 'hpregen', 'haste', 'tenacity', 'range']);
 
 function renderRich(text) {
   if (!text) return '';
@@ -413,6 +422,7 @@ function renderRich(text) {
   });
   s = s.replace(/\{\{L\|([^|}]*)\|([^|}]*)\}\}(%?)/g, (m, a, b, pct) =>
     keep(`${a}–${b}${pct} <span class="lvl-tag">(${T.lvl} 1-18)</span>`));
+  s = s.replace(/\{\{i:(\w+)\}\}/g, (m, cls) => iconHtml(cls));
   s = s.replace(/\{\{t:(\w+)\}\}/g, (m, cls) => `<span class="${cls}">${ICON_TAGS.has(cls) ? iconHtml(cls) : ''}`)
        .replace(/\{\{\/t\}\}/g, '</span>');
   return s.replace(/\u0000(\d+)\u0000/g, (m, i) => stash[i]).replace(/\n/g, '<br>');
@@ -423,7 +433,7 @@ function renderRich(text) {
  * ==================================================================== */
 function metaValue(block) {
   const mod = block && block.modifiers && block.modifiers[0];
-  return mod ? { ...formatValues(mod.values), allZero: (mod.values || []).every(v => Number(v) === 0) } : null;
+  return mod ? { ...formatValues(mod.values), unit: (mod.units && mod.units[0]) || '', allZero: (mod.values || []).every(v => Number(v) === 0) } : null;
 }
 
 function cooldownText(spell, key) {
@@ -438,7 +448,8 @@ function costHtml(spell) {
   if (v.allZero) return '<span>${T.cost}: <strong>${T.noCost}</strong></span>';
   const type = classifyStat(spell.costType || '') || 'base';
   const label = spell.costType && !/no\s+cost/i.test(spell.costType) ? ` ${esc(spell.costType)}` : '';
-  return `<span>${T.cost}: <strong>${chip(esc(v.text) + label, type, { icon: type !== 'base' })}</strong></span>`;
+  const pct = String(v.unit).startsWith('%') ? '%' : '';
+  return `<span>${T.cost}: <strong>${chip(esc(v.text) + pct + label, type, { icon: type !== 'base' })}</strong></span>`;
 }
 
 /* ======================================================================

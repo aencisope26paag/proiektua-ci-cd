@@ -3,12 +3,15 @@ const test = require('node:test');
 const assert = require('node:assert');
 const app = require('../../app.js');
 
-test.beforeEach(() => { app.setLang('en'); app.setIcons(new Set(['ad', 'hp', 'ap', 'onhit'])); });
+test.beforeEach(() => { app.setLang('en'); app.setIcons(new Set(['ad', 'hp', 'ap', 'onhit', 'lethality', 'crit'])); });
 
 test('classifyStat distingue vida de curación y respeta el orden de reglas', () => {
   assert.strictEqual(app.classifyStat('bonus health'), 'hp');
   assert.strictEqual(app.classifyStat('healing'), 'heal');
-  assert.strictEqual(app.classifyStat('armor penetration'), 'lethality');
+  assert.strictEqual(app.classifyStat('armor penetration'), 'armorpen');   // % de penetración
+  assert.strictEqual(app.classifyStat('lethality'), 'lethality');          // plana
+  assert.strictEqual(app.classifyStat('critical strike damage'), 'critdmg');
+  assert.strictEqual(app.classifyStat('crit chance'), 'crit');
   assert.strictEqual(app.classifyStat('magic resistance'), 'mr');
   assert.strictEqual(app.classifyStat('palabra cualquiera'), null);
 });
@@ -101,4 +104,22 @@ test('menuHtml incluye leyenda, explicación de modificadores y Acerca de', () =
   assert.match(html, /Unofficial project/);
   app.setLang('es');
   assert.match(app.menuHtml(), /Leyenda de colores/);
+});
+
+test('penetración de armadura y letalidad comparten icono pero tienen etiqueta propia', () => {
+  const pen = app.renderRich('{{S|armorpen|total|20 / 25}}');
+  assert.match(pen, /stat-chip armorpen/);
+  assert.match(pen, /<img src="\/icons\/lethality\.png"/);
+  assert.match(pen, /armor pen/);
+  assert.match(app.renderRich('{{S|critdmg|total|100}}'), /<img src="\/icons\/crit\.png"[^>]*>100% crit damage/);
+});
+
+test('las marcas {{i:clase}} (%i:OnHit% de las plantillas) pintan el icono suelto', () => {
+  assert.match(app.renderRich('{{i:onhit}} On-Hit'), /^<img src="\/icons\/onhit\.png"[^>]*> On-Hit$/);
+  assert.strictEqual(app.renderRich('{{i:desconocido}}x'), 'x');
+});
+
+test('la leyenda incluye letalidad, penetración de armadura y daño crítico', () => {
+  const html = app.menuHtml();
+  for (const t of ['lethality', 'armorpen', 'critdmg']) assert.match(html, new RegExp(`legend-chip ${t}`));
 });

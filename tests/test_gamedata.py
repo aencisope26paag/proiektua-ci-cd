@@ -222,3 +222,65 @@ def test_datavalue_con_hash_tambien_se_encuentra(mini_bin):
             dvx['name'] = g.hash_key('QBaseDamage')
     ctx = g.parse_bin(mini_bin)['Q']
     assert g.render_var('QBaseDamage', ctx) == '10 / 20 / 30 / 40 / 50'
+
+
+# ------------------------------------------------------------ estadísticas 8/9, etiquetas, iconos y costes
+def test_codigos_de_critico_conocidos():
+    ctx = {'dv': {'r': [0, 1, 1, 1, 1, 1]}, 'calcs': {}, 'n': 5, 'effects': []}
+    assert g.eval_calc(calc([stat_by_dv('R', 9)]), ctx)[1][0]['stat'] == 'critdmg'
+    assert g.eval_calc(calc([stat_by_dv('R', 8)]), ctx)[1][0]['stat'] == 'crit'
+
+
+@pytest.mark.parametrize('tag, cls', [
+    ('scaleLethality', 'lethality'), ('scaleArmorPen', 'armorpen'), ('OnHit', 'onhit'), ('scaleBonusAD', 'ad'),
+    ('scaleHealth', 'hp'), ('physicalDamage', 'phys'), ('etiquetaRara', None),
+])
+def test_tag_class(tag, cls):
+    assert g.tag_class(tag) == cls
+
+
+def test_icono_en_linea_de_la_plantilla():
+    ctx = {'dv': {}, 'calcs': {}, 'n': 5, 'effects': [], 'cooldown': None, 'mana': None}
+    assert g.render_template('%i:OnHit% On-Hit and %i:Zzz%x', ctx) == '{{i:onhit}} On-Hit and x'
+
+
+def _con_coste(mini_bin, **cambios):
+    spell = mini_bin['Characters/Mini/Spells/MiniQ']['mSpell']
+    spell.update(cambios)
+    return g.parse_bin(mini_bin)['Q']
+
+
+def test_coste_en_vida_desde_un_calculo(mini_bin):
+    spell = mini_bin['Characters/Mini/Spells/MiniQ']['mSpell']
+    spell['mana'] = [0, 0, 0, 0, 0, 0, 0]
+    spell['mSpellCalculations']['HealthCostTooltip'] = calc([{'__type': 'StatByCoefficientCalculationPart',
+                                                              'mStat': 14, 'mCoefficient': 0.08}])
+    cost = g.health_cost(g.parse_bin(mini_bin)['Q'])
+    assert cost['modifiers'][0]['values'] == [8.0] and cost['modifiers'][0]['units'] == ['%']
+
+
+def test_coste_en_vida_desde_un_valor_plano(mini_bin):
+    spell = mini_bin['Characters/Mini/Spells/MiniQ']['mSpell']
+    spell['DataValues'].append({'name': 'HealthCost', 'values': [0, 30, 40, 50, 60, 70, 70]})
+    assert g.health_cost(g.parse_bin(mini_bin)['Q'])['modifiers'][0]['values'] == [30, 40, 50, 60, 70]
+
+
+def test_champion_con_coste_en_vida_y_sin_mana(mini_bin, mini_cd):
+    spell = mini_bin['Characters/Mini/Spells/MiniQ']['mSpell']
+    spell['mana'] = [0, 0, 0, 0, 0, 0, 0]
+    spell['DataValues'].append({'name': 'HealthCost', 'values': [0, 30, 40, 50, 60, 70, 70]})
+    q = g.build_champion(mini_bin, mini_cd, lambda p: p)['abilities']['Q'][0]
+    assert q['costType'] == 'Health' and q['cost']['modifiers'][0]['values'][0] == 30
+
+
+def test_recurso_sin_arType_es_mana(mini_bin, mini_cd):
+    mini_bin['Characters/Mini/CharacterRecords/Root']['primaryAbilityResource'] = {}     # el 0 no se guarda
+    q = g.build_champion(mini_bin, mini_cd, lambda p: p)['abilities']['Q'][0]
+    assert q['costType'] == 'Mana'
+
+
+def test_energia_con_coste_variable_conserva_el_tipo(mini_bin, mini_cd):
+    mini_bin['Characters/Mini/CharacterRecords/Root']['primaryAbilityResource'] = {'arType': 1}
+    mini_bin['Characters/Mini/Spells/MiniQ']['mSpell']['mana'] = [0, 110, 100, 90, 80, 70, 70]
+    q = g.build_champion(mini_bin, mini_cd, lambda p: p)['abilities']['Q'][0]
+    assert q['costType'] == 'Energy' and q['cost']['modifiers'][0]['values'] == [110, 100, 90, 80, 70]

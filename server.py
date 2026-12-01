@@ -376,6 +376,23 @@ def get_bin(alias):
     return cached(f'bin:{a}', lambda: fetch_json(f'{CD}/game/data/characters/{a}/{a}.bin.json', timeout=60), ttl=6 * 3600)
 
 
+def fill_meraki_cost_types(data):
+    """En Meraki algunas habilidades traen el coste sin tipo (p. ej. costes que cambian por rango).
+    Se completa con el tipo que usan las demás habilidades del mismo campeón."""
+    def kind(spell):
+        raw = str(spell.get('costType') or spell.get('resource') or '').replace('_', ' ').strip().title()
+        return '' if not raw or raw.lower() in ('no cost', 'none') else raw
+
+    spells = [f for forms in (data.get('abilities') or {}).values() for f in forms or []]
+    kinds = [k for k in map(kind, spells) if k]
+    if not kinds:
+        return
+    common = max(set(kinds), key=kinds.count)
+    for sp in spells:
+        if sp.get('cost') and not kind(sp):
+            sp['costType'] = common
+
+
 def patch_gaps_with_meraki(data, alias):
     """Si una descripción conserva variables sin resolver ('?'), se usa el texto de Meraki de esa habilidad
     (en inglés y posiblemente algo desfasado) en lugar de un texto con huecos. Las cifras de las
@@ -419,6 +436,7 @@ def get_champion(alias, num_id, lang='en', src='auto'):
         try:
             data = fetch_json(f'{MERAKI}/{alias}.json')
             data['_source'] = 'meraki'
+            fill_meraki_cost_types(data)
             enrich_with_cdragon(data, num_id, lang)
             localize_names(data, num_id, lang)
             return data

@@ -13,22 +13,38 @@ import re
 from collections import ChainMap
 
 # Deducido por votación sobre 60 campeones (probe_bin.py); ampliar cuando se confirmen más códigos.
-STATS = {0: 'ap', 1: 'armor', 2: 'ad', 6: 'mr', 12: 'hp'}
+STATS = {0: 'ap', 1: 'armor', 2: 'ad', 6: 'mr', 8: 'crit', 9: 'critdmg', 12: 'hp'}   # 8/9: por nombres (CritChance.../CritBonus...)
 SCOPES = {0: 'total', 1: 'base', 2: 'bonus'}
 LEVELS = 18
 
 TAG_CLASS = {
     'physicaldamage': 'phys', 'magicdamage': 'magic', 'truedamage': 'true', 'status': 'cc',
     'healing': 'heal', 'shield': 'shield', 'attackspeed': 'as', 'omnivamp': 'vamp', 'lifesteal': 'vamp',
-    'scalead': 'ad', 'scalebonusad': 'ad', 'scaleap': 'ap', 'scalearmor': 'armor', 'scalemr': 'mr',
-    'scalehealth': 'hp', 'scalemana': 'mana', 'speed': 'ms', 'onhit': 'onhit',
+    'ad': 'ad', 'ap': 'ap', 'armor': 'armor', 'mr': 'mr', 'magicresist': 'mr', 'health': 'hp', 'mana': 'mana',
+    'energy': 'energy', 'speed': 'ms', 'movespeed': 'ms', 'movementspeed': 'ms', 'onhit': 'onhit',
+    'lethality': 'lethality', 'armorpen': 'armorpen', 'armorpenetration': 'armorpen',
+    'magicpen': 'magicpen', 'magicpenetration': 'magicpen', 'crit': 'crit', 'critchance': 'crit',
+    'critdamage': 'critdmg', 'healthregen': 'hpregen', 'hpregen': 'hpregen', 'tenacity': 'tenacity',
+    'abilityhaste': 'haste', 'haste': 'haste', 'attackrange': 'range',
     'keywordmajor': 'kw', 'keywordstealth': 'kw', 'spellpassive': 'lbl', 'spellactive': 'lbl',
 }
+
+
+def tag_class(name):
+    """Clase de color de una etiqueta de Riot: <scaleAD>, <scaleLethality>, <OnHit>, <attackSpeed>..."""
+    n = name.lower()
+    if n in TAG_CLASS:
+        return TAG_CLASS[n]
+    core = re.sub(r'^(scale|bonus)+', '', n)
+    return TAG_CLASS.get(core)
+
+
 RULES_RE = re.compile(r'<rules[^>]*>(.*?)</rules>', re.S | re.I)
 FLAVOR_RE = re.compile(r'<flavorText[^>]*>(.*?)</flavorText>', re.S | re.I)
 TAG_RE = re.compile(r'<(/?)([A-Za-z][\w]*)[^>]*?(/?)>')
 BR_RE = re.compile(r'<\s*(?:br\s*/?|/p|/li)\s*>', re.I)
 VAR_RE = re.compile(r'@([^@\n]{1,80})@')
+ICON_RE = re.compile(r'%i:(\w+)%')
 
 
 class Unsupported(Exception):
@@ -248,6 +264,7 @@ def render_var(expr, ctx):
 def render_template(raw, ctx):
     """Texto de Riot -> texto con marcas {{...}} y variables resueltas."""
     raw = BR_RE.sub('\n', raw or '')
+    raw = ICON_RE.sub(lambda m: '{{i:%s}}' % tag_class(m.group(1)) if tag_class(m.group(1)) else '', raw)   # %i:OnHit%
     raw = VAR_RE.sub(lambda m: render_var(m.group(1), ctx), raw)
     stack = []
 
@@ -257,7 +274,7 @@ def render_template(raw, ctx):
             return ''
         if closing:
             return '{{/t}}' if stack and stack.pop() else ''
-        cls = TAG_CLASS.get(name)
+        cls = tag_class(name)
         stack.append(bool(cls))
         return '{{t:%s}}' % cls if cls else ''
 
@@ -319,7 +336,7 @@ def parse_bin(doc):
         ctx = load(root['mCharacterPassiveSpell'])
         if ctx:
             slots['P'] = ctx
-    slots['_resource'] = (root.get('primaryAbilityResource') or {}).get('arType')
+    slots['_resource'] = (root.get('primaryAbilityResource') or {}).get('arType', 0)
     return slots
 
 
@@ -339,7 +356,8 @@ def row_label(name_override):
     return re.sub(r'(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', ' ', row_key(name_override)).strip()
 
 
-UNIT_STAT = {'ad': 'AD', 'ap': 'AP', 'armor': 'armor', 'mr': 'magic resistance', 'hp': 'health'}
+UNIT_STAT = {'ad': 'AD', 'ap': 'AP', 'armor': 'armor', 'mr': 'magic resistance', 'hp': 'health',
+             'crit': 'critical strike chance', 'critdmg': 'critical strike damage'}
 DAMAGE_WORD = {'PHYSICAL_DAMAGE': 'Physical Damage', 'MAGIC_DAMAGE': 'Magic Damage', 'TRUE_DAMAGE': 'True Damage'}
 
 
@@ -481,11 +499,33 @@ def damage_type(raw):
 
 
 RESOURCE_NAMES = {0: 'Mana', 1: 'Energy'}
+HEALTH_COST_RE = re.compile(r'health.*cost|cost.*health|hp.*cost|cost.*hp', re.I)
+
+
+def health_cost(ctx):
+    """Coste en vida (Zac, Briar, Mundo...): no está en 'mana', sino en un cálculo o valor 'HealthCost...'."""
+    for name, calc in ctx['own_calcs'].items():
+        if not HEALTH_COST_RE.search(name):
+            continue
+        try:
+            base, stats = eval_calc(calc, ctx)
+        except (Unsupported, KeyError, IndexError, TypeError):
+            continue
+        if base and base[0] in ('r', 'c') and any(base[1]):
+            return {'modifiers': [{'values': [round(v, 4) for v in base[1]], 'units': ['']}]}
+        for s in stats:
+            if s['val'][0] in ('r', 'c') and any(s['val'][1]):
+                return {'modifiers': [{'values': [round(v * 100, 4) for v in s['val'][1]], 'units': ['%']}]}
+    for name, vals in ctx['dv'].maps[0].items():
+        if HEALTH_COST_RE.search(name) and any(ranks(vals, ctx['n'])):
+            return {'modifiers': [{'values': ranks(vals, ctx['n']), 'units': ['']}]}
+    return None
+
 
 
 def build_champion(bin_doc, cd, icon_url):
     slots = parse_bin(bin_doc)
-    resource = RESOURCE_NAMES.get(slots.pop('_resource', None))
+    resource = RESOURCE_NAMES.get(slots.pop('_resource', 0))     # arType ausente = 0 = maná
 
     def spell_from(ctx, name, icon, raw):
         ctx['pct_used'] = pct_used(raw)
@@ -506,10 +546,15 @@ def build_champion(bin_doc, cd, icon_url):
                     break
         if cdv:
             spell['cooldown'] = {'modifiers': [{'values': cdv, 'units': ['']}]}
-        if ctx['mana']:
-            spell['cost'] = {'modifiers': [{'values': ranks(ctx['mana'], ctx['n']), 'units': ['']}]}
+        mana = ranks(ctx['mana'], ctx['n']) if ctx['mana'] else []
+        if any(mana):
+            spell['cost'] = {'modifiers': [{'values': mana, 'units': ['']}]}
             if resource:
                 spell['costType'] = resource
+        else:
+            hc = health_cost(ctx)
+            if hc:
+                spell['cost'], spell['costType'] = hc, 'Health'
         return spell
 
     p = cd.get('passive') or {}
