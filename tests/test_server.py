@@ -178,3 +178,15 @@ def test_rutas_y_errores(api, path, status):
 
 def test_idioma_no_valido_cae_a_ingles(api):
     assert api('/api/list?lang=xx')[0] == 200
+
+
+def test_meraki_completa_el_tipo_de_coste_con_el_del_resto_de_habilidades():
+    data = {'abilities': {
+        'Q': [{'cost': {'modifiers': [{'values': [110, 100, 90]}]}}],                 # coste variable, sin tipo
+        'W': [{'cost': {'modifiers': [{'values': [50]}]}, 'costType': 'Energy'}],
+        'E': [{'cost': {'modifiers': [{'values': [30]}]}, 'resource': 'ENERGY'}],
+        'R': [{'costType': 'No Cost'}],                                                 # sin coste: no se toca
+    }}
+    server.fill_meraki_cost_types(data)
+    assert data['abilities']['Q'][0]['costType'] == 'Energy'
+    assert 'costType' not in data['abilities']['R'][0] or data['abilities']['R'][0]['costType'] == 'No Cost'
