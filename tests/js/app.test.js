@@ -1,7 +1,7 @@
 // Pruebas de la lógica pura de app.js (sin navegador). Ejecutar con:  node --test tests/js
 const test = require('node:test');
 const assert = require('node:assert');
-const app = require('../../app.js');
+const app = require('../../app/app.js');
 
 test.beforeEach(() => { app.setLang('en'); app.setIcons(new Set(['ad', 'hp', 'ap', 'onhit', 'lethality', 'crit', 'critdmg', 'magicpen', 'armor'])); });
 

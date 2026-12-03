@@ -1,2 +1,0 @@
-# La aplicación solo usa la biblioteca estándar de Python (3.9 o superior).
-# No hay dependencias de ejecución.
