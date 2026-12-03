@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const app = require('../../app.js');
 
-test.beforeEach(() => { app.setLang('en'); app.setIcons(new Set(['ad', 'hp', 'ap', 'onhit', 'lethality', 'crit'])); });
+test.beforeEach(() => { app.setLang('en'); app.setIcons(new Set(['ad', 'hp', 'ap', 'onhit', 'lethality', 'crit', 'critdmg', 'magicpen', 'armor'])); });
 
 test('classifyStat distingue vida de curación y respeta el orden de reglas', () => {
   assert.strictEqual(app.classifyStat('bonus health'), 'hp');
@@ -106,20 +106,72 @@ test('menuHtml incluye leyenda, explicación de modificadores y Acerca de', () =
   assert.match(app.menuHtml(), /Leyenda de colores/);
 });
 
-test('penetración de armadura y letalidad comparten icono pero tienen etiqueta propia', () => {
+test('penetración de armadura y letalidad comparten icono; los escalados llevan icono y nombre', () => {
   const pen = app.renderRich('{{S|armorpen|total|20 / 25}}');
   assert.match(pen, /stat-chip armorpen/);
-  assert.match(pen, /<img src="\/icons\/lethality\.png"/);
-  assert.match(pen, /armor pen/);
-  assert.match(app.renderRich('{{S|critdmg|total|100}}'), /<img src="\/icons\/crit\.png"[^>]*>100% crit damage/);
+  assert.match(pen, /<img src="\/icons\/lethality\.png"[^>]*>20 \/ 25% armor pen/);
+  assert.match(app.renderRich('{{S|critdmg|total|100}}'), /<img src="\/icons\/critdmg\.png"[^>]*>100% crit damage/);
 });
 
-test('las marcas {{i:clase}} (%i:OnHit% de las plantillas) pintan el icono suelto', () => {
-  assert.match(app.renderRich('{{i:onhit}} On-Hit'), /^<img src="\/icons\/onhit\.png"[^>]*> On-Hit$/);
-  assert.strictEqual(app.renderRich('{{i:desconocido}}x'), 'x');
+test('sin icono disponible se muestra la palabra de la estadística', () => {
+  app.setIcons(new Set());
+  assert.match(app.renderRich('{{S|armorpen|total|20}}'), /20% armor pen/);
 });
 
-test('la leyenda incluye letalidad, penetración de armadura y daño crítico', () => {
+test('un icono en línea seguido de su etiqueta se pinta una sola vez', () => {
+  const html = app.renderRich('{{i:onhit}} {{t:onhit}}On-Hit{{/t}}');
+  assert.strictEqual((html.match(/onhit\.png/g) || []).length, 1);
+});
+
+test('"health health": si el texto ya nombra la estadística, el escalado solo lleva icono', () => {
+  const html = app.renderRich('{{S|hp|bonus|4}} max Health');
+  assert.strictEqual((html.match(/hp\.png/g) || []).length, 1);
+  assert.match(html, /4% <small class="scope-tag">bonus<\/small><\/span> max Health/);
+  assert.doesNotMatch(html, /health<\/span> max Health/);
+});
+
+test('curación, escudo y energía no llevan icono en texto corrido (el de curación es el de poder de curación y escudo)', () => {
+  app.setIcons(new Set(['heal', 'shield', 'energy', 'mana']));
+  const rich = app.renderRich('Aatrox heals for 10%, gains a shield and Energy. Costs mana.');
+  assert.doesNotMatch(rich, /heal\.png|shield\.png|energy\.png/);
+  assert.match(rich, /mana\.png/);                                          // el maná sí
+  const meraki = app.highlightDescription('Heals for 80% and gains energy.');
+  assert.doesNotMatch(meraki, /<img/);
+  assert.match(meraki, /stat-chip heal/);                                    // pero conservan su color
+});
+
+test('texto suelto: "Armor Penetration" y "Magic Penetration" llevan su icono', () => {
+  assert.match(app.renderRich('gains 20% Armor Penetration'), /<img src="\/icons\/lethality\.png"[^>]*>Armor Penetration/);
+  assert.match(app.renderRich('Magic Penetration'), /<img src="\/icons\/magicpen\.png"[^>]*>Magic Penetration/);
+});
+
+test('texto suelto: no se repite el icono tras uno ya mostrado ni dentro de etiquetas con icono', () => {
+  const afterToken = app.renderRich('{{S|hp|bonus|4}} max Health');
+  assert.strictEqual((afterToken.match(/hp\.png/g) || []).length, 1);
+  const inTag = app.renderRich('{{t:armor}}10 armor{{/t}}');
+  assert.strictEqual((inTag.match(/armor\.png/g) || []).length, 1);
+});
+
+test('los nombres de habilidad del campeón salen con su icono (como la wiki)', () => {
+  app.setSpellRefs({ Q: [{ name: 'Steel Tempest', icon: 'q.png' }], E: [{ name: 'Sweeping Blade', icon: 'e.png' }] });
+  const html = app.renderRich('If Steel Tempest is cast during Sweeping Blade, it dashes. &');
+  assert.match(html, /<span class="spell-ref"><img class="spell-ref-icon" src="q\.png"[^>]*>Steel Tempest<\/span>/);
+  assert.match(html, /src="e\.png"[^>]*>Sweeping Blade/);
+  assert.match(html, /&amp;$/);
+  app.setSpellRefs({});
+});
+
+test('la leyenda incluye los distintos controles de masas y las heridas graves', () => {
+  assert.match(app.menuHtml(), /<dt class="cc">Blind<\/dt>.*Grievous Wounds/s);
+  for (const cc of ['Suspension', 'Stasis', 'Berserk', 'Tether', 'Cripple', 'Sleep \\(Drowsy\\)']) assert.match(app.menuHtml(), new RegExp(cc));
+  app.setLang('es');
+  assert.match(app.menuHtml(), /Ceguera.*Heridas graves/s);
+});
+
+test('la leyenda explica cada estadística al pasar el ratón y llama a la curación "poder de curación y escudo"', () => {
+  app.setIcons(new Set(['heal', 'shield']));
   const html = app.menuHtml();
-  for (const t of ['lethality', 'armorpen', 'critdmg']) assert.match(html, new RegExp(`legend-chip ${t}`));
+  assert.doesNotMatch(html, /legend-chip shield">[^<]*<img/);          // el escudo no usa el icono de poder de curación
+  assert.match(html, /<li title="Heal and shield power[^"]*"><span class="legend-chip heal">[^<]*<img[^>]*>Heal &amp; shield power/);
+  assert.match(html, /title="Flat armor penetration/);
 });

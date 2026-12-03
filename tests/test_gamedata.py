@@ -284,3 +284,56 @@ def test_energia_con_coste_variable_conserva_el_tipo(mini_bin, mini_cd):
     mini_bin['Characters/Mini/Spells/MiniQ']['mSpell']['mana'] = [0, 110, 100, 90, 80, 70, 70]
     q = g.build_champion(mini_bin, mini_cd, lambda p: p)['abilities']['Q'][0]
     assert q['costType'] == 'Energy' and q['cost']['modifiers'][0]['values'] == [110, 100, 90, 80, 70]
+
+
+# ------------------------------------------------------------ robustez y casos de Akali/Shen/Yasuo/Zac/Yunara
+def test_datavalue_sin_values_no_rompe_el_campeon(mini_bin, mini_cd):
+    mini_bin['Characters/Mini/Spells/MiniQ']['mSpell']['DataValues'].append({'name': 'SinCifras'})
+    data = g.build_champion(mini_bin, mini_cd, lambda p: p)             # antes: KeyError 'values'
+    assert 'Q' in data['abilities']
+    ctx = g.parse_bin(mini_bin)['Q']
+    assert g.render_var('SinCifras', ctx) == '?' and 'sin cifras' in ctx['unresolved'][0]
+
+
+def test_una_habilidad_con_datos_rotos_no_tumba_al_campeon(mini_bin, mini_cd, monkeypatch):
+    original = g.build_leveling
+
+    def roto(ctx, dmg=None):
+        if ctx['dv'].get('wshield'):
+            raise RuntimeError('datos raros')
+        return original(ctx, dmg)
+    monkeypatch.setattr(g, 'build_leveling', roto)
+    data = g.build_champion(mini_bin, mini_cd, lambda p: p)
+    assert set(data['abilities']) == {'P', 'Q', 'W'}
+    assert data['abilities']['W'][0]['name'] == 'Wall'
+    assert 'RuntimeError' in data['_unresolved']['W'][0]
+
+
+def test_lectura_de_estadistica_no_genera_linea_de_formula(mini_bin):
+    """'CurrentCritDamage' = 100% de la estadística: no es un escalado, solo ruido en las fórmulas."""
+    spell = mini_bin['Characters/Mini/Spells/MiniQ']['mSpell']
+    spell['mSpellCalculations']['CurrentCritDamage'] = calc([{'__type': 'StatByCoefficientCalculationPart',
+                                                              'mStat': 9, 'mCoefficient': 1.0}])
+    labels = [r['attribute'] for r in g.build_leveling(g.parse_bin(mini_bin)['Q'], None)]
+    assert not any('Crit' in l for l in labels)
+
+
+def test_un_solo_icono_con_icono_en_linea_y_etiqueta():
+    ctx = {'dv': {}, 'calcs': {}, 'n': 5, 'effects': [], 'cooldown': None, 'mana': None}
+    assert g.render_template('%i:OnHit% <OnHit>On-Hit</OnHit>', ctx) == '{{t:onhit}}On-Hit{{/t}}'
+    assert g.render_template('<OnHit>%i:OnHit% On-Hit</OnHit>', ctx) == '{{t:onhit}}On-Hit{{/t}}'
+
+
+def test_coste_en_vida_actual_como_zac(mini_bin):
+    spell = mini_bin['Characters/Mini/Spells/MiniQ']['mSpell']
+    spell['mana'] = [0, 0, 0, 0, 0, 0, 0]
+    spell['mSpellCalculations']['HealthCostTooltip'] = calc([{'__type': 'StatByCoefficientCalculationPart',
+                                                              'mStat': 14, 'mCoefficient': 0.08}])
+    cost = g.health_cost(g.parse_bin(mini_bin)['Q'])
+    assert cost['scope'] == 'current' and cost['modifiers'][0]['values'] == [8.0]
+
+
+def test_campeon_con_valores_incompletos_conserva_la_redaccion_de_main(mini_bin, mini_cd):
+    assert g.build_champion(mini_bin, mini_cd, lambda p: p)['_legacyText'] is False
+    mini_bin['Characters/Mini/Spells/MiniQ']['mSpell']['DataValues'].append({'name': 'SinCifras'})
+    assert g.build_champion(mini_bin, mini_cd, lambda p: p)['_legacyText'] is True

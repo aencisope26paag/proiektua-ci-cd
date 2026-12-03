@@ -15,6 +15,7 @@ from collections import ChainMap
 # Deducido por votación sobre 60 campeones (probe_bin.py); ampliar cuando se confirmen más códigos.
 STATS = {0: 'ap', 1: 'armor', 2: 'ad', 6: 'mr', 8: 'crit', 9: 'critdmg', 12: 'hp'}   # 8/9: por nombres (CritChance.../CritBonus...)
 SCOPES = {0: 'total', 1: 'base', 2: 'bonus'}
+STAT_SCOPE = {14: ('hp', 'current')}      # 14: coste en vida actual (confirmado con Zac)
 LEVELS = 18
 
 TAG_CLASS = {
@@ -187,8 +188,8 @@ def eval_calc(calc, ctx):
             else:
                 val = eval_part(p['mSubpart'], ctx)
             code = p.get('mStat', 0)
-            stats.append({'stat': STATS.get(code, f'stat{code}'),
-                          'scope': SCOPES.get(p.get('mStatFormula', 0), 'total'), 'val': val})
+            stat, scope = STAT_SCOPE.get(code) or (STATS.get(code, f'stat{code}'), SCOPES.get(p.get('mStatFormula', 0), 'total'))
+            stats.append({'stat': stat, 'scope': scope, 'val': val})
         else:
             v = eval_part(p, ctx)
             base = v if base is None else _bin(base, v, lambda x, y: x + y)
@@ -235,7 +236,9 @@ def render_var(expr, ctx):
                        ctx['mana'] if name.lower() in ('cost', 'abilityresourcecost') else None)
             if builtin:
                 return num_list([v * mult for v in ranks(builtin, ctx['n'])], decimals)
-        if dv_key is not None:
+        if dv_key is not None and not ctx['dv'][dv_key]:
+            reason = 'valor sin cifras en el .bin'
+        elif dv_key is not None:
             return num_list([v * mult for v in ranks(ctx['dv'][dv_key], ctx['n'])], decimals)
         if calc_key is not None:
             if calc_key.startswith('{'):            # nombre real conocido por la plantilla: sirve para etiquetar su línea
@@ -279,6 +282,8 @@ def render_template(raw, ctx):
         return '{{t:%s}}' % cls if cls else ''
 
     text = TAG_RE.sub(tag, raw)
+    text = re.sub(r'\{\{i:(\w+)\}\}\s*(\{\{t:\1\}\})', r'\2', text)      # '%i:OnHit% <OnHit>' -> un solo icono
+    text = re.sub(r'(\{\{t:(\w+)\}\})\s*\{\{i:\2\}\}\s*', r'\1', text)
     text = html.unescape(text)
     text = re.sub(r'[ \t]{2,}', ' ', text)
     return re.sub(r'\s*\n\s*', '\n', text).strip()
@@ -305,7 +310,8 @@ def parse_bin(doc):
         sp_ = obj.get('mSpell') if isinstance(obj, dict) else None
         if isinstance(sp_, dict):
             for x in sp_.get('DataValues') or []:
-                all_dv.setdefault(x['name'].lower(), x['values'])
+                if x.get('name'):
+                    all_dv.setdefault(x['name'].lower(), x.get('values') or [])
             for k, v in (sp_.get('mSpellCalculations') or {}).items():
                 all_calcs.setdefault(k.lower(), v)
 
@@ -316,7 +322,7 @@ def parse_bin(doc):
             return None
         td = (sp.get('mClientData') or {}).get('mTooltipData') or {}
         level_up = ((td.get('mLists') or {}).get('LevelUp')) or {}
-        own_dv = {x['name'].lower(): x['values'] for x in sp.get('DataValues') or []}
+        own_dv = {x['name'].lower(): x.get('values') or [] for x in sp.get('DataValues') or [] if x.get('name')}
         own_calcs = {k.lower(): v for k, v in (sp.get('mSpellCalculations') or {}).items()}
         calc_names = {k.lower(): k for k in (sp.get('mSpellCalculations') or {})}
         return {
@@ -424,6 +430,8 @@ def calc_rows(ctx, dmg):
             continue
         if base is None and not stats:
             continue
+        if base is None and len(stats) == 1 and stats[0]['val'][0] == 'c' and abs(stats[0]['val'][1][0] - 1.0) < 1e-9:
+            continue     # lectura de una estadística (p. ej. 'CurrentCritDamage' = 100%): no es un escalado
         label = calc_label(real or ctx['calc_names'][cname], dmg)
         pct = bool(calc.get('mDisplayAsPercent')) or (real or cname).lower() in ctx.get('pct_used', ())
         if not pct and base and base[0] != 'c' and all(0 < abs(v) <= 1.0 for v in base[1]) and PERCENT_WORDS.search(label):
@@ -489,6 +497,18 @@ def table_rows(ctx, covered):
 
 
 # ---------------------------------------------------------------- campeón completo
+def has_incomplete_datavalues(doc):
+    """True si algún valor del campeón no trae 'values' o 'name'. La versión "main" fallaba con eso y leía el
+    campeón entero de Meraki (con su redacción); se conserva esa redacción para esos campeones."""
+    for obj in doc.values():
+        sp = obj.get('mSpell') if isinstance(obj, dict) else None
+        if isinstance(sp, dict):
+            for x in sp.get('DataValues') or []:
+                if not isinstance(x, dict) or 'values' not in x or 'name' not in x:
+                    return True
+    return False
+
+
 def damage_type(raw):
     low = (raw or '').lower()
     for tag, kind in (('<physicaldamage', 'PHYSICAL_DAMAGE'), ('<magicdamage', 'MAGIC_DAMAGE'),
@@ -515,7 +535,10 @@ def health_cost(ctx):
             return {'modifiers': [{'values': [round(v, 4) for v in base[1]], 'units': ['']}]}
         for s in stats:
             if s['val'][0] in ('r', 'c') and any(s['val'][1]):
-                return {'modifiers': [{'values': [round(v * 100, 4) for v in s['val'][1]], 'units': ['%']}]}
+                cost = {'modifiers': [{'values': [round(v * 100, 4) for v in s['val'][1]], 'units': ['%']}]}
+                if s['scope'] != 'total':
+                    cost['scope'] = s['scope']
+                return cost
     for name, vals in ctx['dv'].maps[0].items():
         if HEALTH_COST_RE.search(name) and any(ranks(vals, ctx['n'])):
             return {'modifiers': [{'values': ranks(vals, ctx['n']), 'units': ['']}]}
@@ -526,6 +549,16 @@ def health_cost(ctx):
 def build_champion(bin_doc, cd, icon_url):
     slots = parse_bin(bin_doc)
     resource = RESOURCE_NAMES.get(slots.pop('_resource', 0))     # arType ausente = 0 = maná
+
+    def spell_from_safe(key, ctx, name, icon, raw):
+        try:
+            return spell_from(ctx, name, icon, raw)
+        except Exception as e:                                  # datos raros en una sola habilidad
+            empty = {'dv': ChainMap({}), 'calcs': ChainMap({}), 'own_calcs': {}, 'calc_names': {}, 'n': ctx.get('n', 5),
+                     'effects': [], 'cooldown': None, 'mana': None, 'rows': []}
+            spell = spell_from(empty, name, icon, raw)
+            ctx['unresolved'] = [f'error: {type(e).__name__}: {e}'] + (ctx.get('unresolved') or []) + empty.get('unresolved', [])
+            return spell
 
     def spell_from(ctx, name, icon, raw):
         ctx['pct_used'] = pct_used(raw)
@@ -560,13 +593,13 @@ def build_champion(bin_doc, cd, icon_url):
     p = cd.get('passive') or {}
     abilities = {}
     if 'P' in slots:
-        abilities['P'] = [spell_from(slots['P'], p.get('name', ''), icon_url(p.get('abilityIconPath')),
+        abilities['P'] = [spell_from_safe('P', slots['P'], p.get('name', ''), icon_url(p.get('abilityIconPath')),
                                      p.get('dynamicDescription') or p.get('description', ''))]
     for sp in cd.get('spells', []):
         key = sp['spellKey'].upper()
         if key not in slots:
             continue
-        spell = spell_from(slots[key], sp.get('name', ''), icon_url(sp.get('abilityIconPath')),
+        spell = spell_from_safe(key, slots[key], sp.get('name', ''), icon_url(sp.get('abilityIconPath')),
                            sp.get('dynamicDescription') or sp.get('description', ''))
         ammo = (sp.get('ammo') or {}).get('maxAmmo') if isinstance(sp.get('ammo'), dict) else None
         if isinstance(ammo, (int, float)) and ammo > 1:
@@ -575,5 +608,6 @@ def build_champion(bin_doc, cd, icon_url):
     if len(abilities) < 2:
         raise Unsupported('sin habilidades en el .bin')
     gaps = {k: slots[k]['unresolved'] for k in abilities if slots[k].get('unresolved')}
+    legacy = has_incomplete_datavalues(bin_doc) or any(str(m).startswith('error:') for v in gaps.values() for m in v)
     return {'name': cd.get('name', ''), 'title': cd.get('title', ''), 'abilities': abilities,
-            '_source': 'gamedata', '_unresolved': gaps}
+            '_source': 'gamedata', '_unresolved': gaps, '_legacyText': legacy}
