@@ -190,3 +190,41 @@ def test_meraki_completa_el_tipo_de_coste_con_el_del_resto_de_habilidades():
     server.fill_meraki_cost_types(data)
     assert data['abilities']['Q'][0]['costType'] == 'Energy'
     assert 'costType' not in data['abilities']['R'][0] or data['abilities']['R'][0]['costType'] == 'No Cost'
+
+
+# ------------------------------------------------------------ formas alternativas (Q1/Q2...)
+def _forma(name, **extra):
+    return {'name': name, 'effects': [], **extra}
+
+
+def test_formas_alternativas_de_meraki_se_anaden_sin_duplicar():
+    data = {'abilities': {'Q': [{'name': 'Sonic Wave', 'costType': 'Energy'}]}}
+    meraki = {'abilities': {'Q': [_forma('Sonic Wave'), _forma('Resonating Strike', cost={'modifiers': []})]}}
+    server.add_alternate_forms(data, meraki)
+    names = [s['name'] for s in data['abilities']['Q']]
+    assert names == ['Sonic Wave', 'Resonating Strike']
+    extra = data['abilities']['Q'][1]
+    assert extra['descSource'] == 'meraki-form' and extra['costType'] == 'Energy'
+
+
+def test_no_se_mezclan_formas_si_no_se_puede_casar_la_tecla():
+    data = {'abilities': {'Q': [{'name': 'Nombre Distinto'}], 'W': [{'name': 'Wall'}]}}
+    meraki = {'abilities': {'Q': [_forma('A'), _forma('B')], 'W': [_forma('Wall')]}}   # Q no coincide; W tiene una sola forma
+    server.add_alternate_forms(data, meraki)
+    assert len(data['abilities']['Q']) == 1 and len(data['abilities']['W']) == 1
+
+
+def test_campeon_con_datos_incompletos_usa_el_texto_de_meraki_pero_cifras_del_juego(api, mini_bin):
+    """Como en "main": con valores sin cifras la descripción es la de Meraki; las fórmulas siguen siendo del juego."""
+    mini_bin['Characters/Mini/Spells/MiniQ']['mSpell']['DataValues'].append({'name': 'SinCifras'})
+    data = json.loads(api('/api/champion/Mini_1')[1])
+    q = data['abilities']['Q'][0]
+    assert [e['description'] for e in q['effects']] == ['Meraki text']
+    assert q['rich'] is False and q['descSource'] == 'meraki-text'
+    assert any(l['attribute'] == 'Physical Damage' for e in q['effects'] for l in e['leveling'])   # fórmulas del juego
+    assert data['abilities']['W'][0]['rich'] is True            # Meraki no tiene la W: conserva el texto del juego
+
+
+def test_con_datos_completos_el_texto_sigue_siendo_el_del_juego(api):
+    q = json.loads(api('/api/champion/Mini_1')[1])['abilities']['Q'][0]
+    assert q['rich'] is True and '{{t:phys}}' in q['effects'][0]['description']

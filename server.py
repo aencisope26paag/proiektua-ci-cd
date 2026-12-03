@@ -393,17 +393,79 @@ def fill_meraki_cost_types(data):
             sp['costType'] = common
 
 
-def patch_gaps_with_meraki(data, alias):
+def get_meraki(alias):
+    """Datos de Meraki del campeón, o None si no existe (un 404 se recuerda una hora) o no se pueden leer."""
+    def load():
+        try:
+            return fetch_json(f'{MERAKI}/{alias}.json')
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return {}
+            raise
+    try:
+        return cached(f'meraki:{alias}', load) or None
+    except Exception as e:
+        print(f'  (Meraki no disponible para {alias}: {e})')
+        return None
+
+
+def add_alternate_forms(data, meraki):
+    """Habilidades con varias formas (Q1/Q2 de Lee Sin, Gnar, Elise, Nidalee, Jayce...): los datos del juego
+    solo traen una por tecla; las demás se añaden desde Meraki (en inglés y posiblemente desfasadas).
+    Solo se añade si alguna forma de Meraki coincide en nombre con la nuestra (así se sabe que es la misma tecla)."""
+    for key, forms in (meraki.get('abilities') or {}).items():
+        mine = data['abilities'].get(key)
+        if not mine or not forms or len(forms) < 2:
+            continue
+        names = {norm_text(s.get('name')) for s in mine}
+        if not names & {norm_text(f.get('name')) for f in forms}:
+            continue
+        resource = mine[0].get('costType')
+        for form in forms:
+            if norm_text(form.get('name')) in names:
+                continue
+            if resource and form.get('cost') and not form.get('costType'):
+                form['costType'] = resource
+            form['descSource'] = 'meraki-form'
+            mine.append(form)
+            names.add(norm_text(form.get('name')))
+
+
+# True: los campeones cuyos datos del juego están incompletos (los que "main" leía enteros de Meraki) vuelven a mostrar
+# la redacción de Meraki en las descripciones. Las cifras, fórmulas y costes siguen siendo los del juego.
+USE_MAIN_TEXT = True
+
+
+def use_meraki_text(data, meraki):
+    """Descripciones (solo el texto) de Meraki, un párrafo por efecto como en "main"; fórmulas y costes no se tocan."""
+    for key, spells in data['abilities'].items():
+        forms = (meraki.get('abilities') or {}).get(key) or []
+        texts = [e.get('description') for e in (forms[0].get('effects') or []) if e.get('description')] if forms else []
+        if not texts or not spells:
+            continue
+        spell = spells[0]
+        notes = [re.sub(r'\{\{[^}]*\}\}', '', n) for n in spell.get('ttNotes') or []]
+        cleaned = []
+        for text in texts:
+            for note in notes:
+                if note.strip():
+                    text, _ = strip_text(text, note)       # la nota ya se muestra aparte: no duplicarla
+            if text.strip():
+                cleaned.append(text)
+        leveling = (spell.get('effects') or [{}])[0].get('leveling', [])
+        effects = [{'description': t, 'leveling': []} for t in cleaned] or [{'description': '', 'leveling': []}]
+        effects[0]['leveling'] = leveling
+        spell['effects'] = effects
+        spell['rich'] = False
+        spell['descSource'] = 'meraki-text'
+
+
+def patch_gaps_with_meraki(data, meraki):
     """Si una descripción conserva variables sin resolver ('?'), se usa el texto de Meraki de esa habilidad
     (en inglés y posiblemente algo desfasado) en lugar de un texto con huecos. Las cifras de las
     líneas de fórmulas siguen siendo las del juego."""
     gaps = data.get('_unresolved') or {}
-    if not gaps:
-        return
-    try:
-        meraki = fetch_json(f'{MERAKI}/{alias}.json')
-    except Exception as e:
-        print(f'  (sin Meraki para completar huecos en {alias}: {e})')
+    if not gaps or not meraki:
         return
     for key in gaps:
         forms = (meraki.get('abilities') or {}).get(key) or []
@@ -428,7 +490,14 @@ def get_champion(alias, num_id, lang='en', src='auto'):
                 data = gamedata.build_champion(get_bin(alias), get_cd_champion(num_id, lang), icon_url)
                 for key, gaps in data.get('_unresolved', {}).items():
                     print(f'  [{alias} {key}] sin resolver: ' + '; '.join(gaps))
-                patch_gaps_with_meraki(data, alias)
+                meraki = get_meraki(alias)
+                if meraki:
+                    if lang == 'en':            # los nombres de Meraki están en inglés: solo se pueden casar con los de ese idioma
+                        add_alternate_forms(data, meraki)
+                    if USE_MAIN_TEXT and data.get('_legacyText'):
+                        use_meraki_text(data, meraki)
+                    else:
+                        patch_gaps_with_meraki(data, meraki)
                 return data
             except Exception as e:
                 print(f'Datos del juego no disponibles para {alias} ({type(e).__name__}: {e}); probando Meraki')
