@@ -71,10 +71,10 @@ Beharrezkoak diren probak bakarrik daude, aplikazioaren oinarrizko portaera babe
 
 ## Ejecutar en local
 
-Requisitos: Python 3.9 o superior (el CI y Docker usan 3.12). No hay dependencias de ejecución.
+Requisitos: Python 3.9 o superior (el CI y Docker usan 3.12). La aplicación no tiene dependencias de ejecución, por lo que no hay `requirements.txt`.
 
 ```bash
-python server.py
+python app/server.py
 ```
 
 Abre http://localhost:8000.
@@ -100,26 +100,30 @@ Las respuestas se cachean en memoria.
 
 ## Estructura del proyecto
 
+Todo lo que forma la aplicación vive en `app/`. En la raíz queda lo que rodea al proyecto: configuración, Docker, CI y documentación.
+
 ```
 .
-├── server.py             # backend: API y archivos estáticos
-├── gamedata.py           # cálculo y formato de los datos de habilidades
-├── index.html            # interfaz
-├── app.js                # lógica del frontend
-├── style.css
-├── icons/                # iconos de estadísticas
+├── app/                      # la aplicación
+│   ├── server.py             # backend: API y archivos estáticos
+│   ├── gamedata.py           # cálculo y formato de los datos de habilidades
+│   ├── index.html            # interfaz
+│   ├── app.js                # lógica del frontend
+│   ├── style.css
+│   └── icons/                # iconos de estadísticas
 ├── tests/
-│   ├── conftest.py       # utilidades compartidas de pytest
+│   ├── conftest.py           # utilidades compartidas de pytest
 │   ├── test_gamedata.py
 │   ├── test_server.py
 │   ├── test_frontend.py
-│   └── js/app.test.js    # tests de Node
-├── pytest.ini
-├── requirements.txt      # sin dependencias de ejecución
-├── requirements-dev.txt  # pytest
+│   └── js/app.test.js        # tests de Node
+├── .github/workflows/ci.yml  # pipeline de CI
 ├── Dockerfile
 ├── .dockerignore
-├── .github/workflows/ci.yml
+├── .gitignore
+├── .gitattributes
+├── pytest.ini
+├── requirements-dev.txt      # pytest (la app no tiene dependencias de ejecución)
 └── README.md
 ```
 
@@ -158,7 +162,7 @@ Abre http://localhost:8000. Si el puerto 8000 está ocupado, cambia solo la part
 Detalles de la imagen:
 
 - Base `python:3.12-slim`, sin dependencias que instalar.
-- Solo copia lo necesario para ejecutar (`server.py`, `gamedata.py`, la interfaz y `icons/`); `.dockerignore` deja fuera `.git`, `.github`, `tests` y cachés.
+- Solo copia la carpeta `app/` (`COPY app/ ./`); `.dockerignore` deja fuera `.git`, `.github`, `tests` y las cachés de Python.
 - Define `HOST=0.0.0.0` y `PORT=8000`, y se ejecuta con un usuario sin privilegios (`appuser`).
 - El contenedor necesita acceso a internet para consultar CommunityDragon y Meraki.
 
