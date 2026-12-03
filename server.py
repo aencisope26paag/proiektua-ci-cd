@@ -27,7 +27,8 @@ import gamedata
 
 BASE_DIR = Path(__file__).resolve().parent
 ICONS_DIR = BASE_DIR / 'icons'
-HOST, PORT = 'localhost', 8000
+HOST = os.environ.get('HOST', 'localhost')
+PORT = int(os.environ.get('PORT', '8000'))
 CACHE_TTL = 3600  # segundos
 
 CD = 'https://raw.communitydragon.org/latest'
