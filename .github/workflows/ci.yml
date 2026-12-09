@@ -42,3 +42,25 @@ jobs:
 
       - name: Ejecutar tests de Node
         run: node --test "tests/js/*.test.js"
+
+  docker:
+    name: Imagen Docker
+    runs-on: ubuntu-latest
+    needs: [tests-python, tests-javascript]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+      - name: Iniciar sesión en Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Construir y subir la imagen
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/lol-tooltip-inspector:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/lol-tooltip-inspector:${{ github.sha }}
