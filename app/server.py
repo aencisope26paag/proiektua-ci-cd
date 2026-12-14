@@ -597,6 +597,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 pass
 
 
+
 if __name__ == '__main__':
     if not list_icons():
         print('Aviso: ./icons está vacío. Ejecuta: python fetch_icons.py')
